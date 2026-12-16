@@ -499,7 +499,13 @@ class Sub_island:
                 strip[:, strip_max_x:] = 0
                 if np.sum(strip) == 0:
                     continue
-                new_l_regions.append(ZigZag(next_name, strip, origin=strip.copy()))
+                separated_strips, labeled_strip, n = it.divide_by_connected(strip)
+                if n > 1:
+                    for s in separated_strips:
+                        new_l_regions.append(ZigZag(next_name, s, origin=s.copy()))
+                        next_name += 1
+                else:
+                    new_l_regions.append(ZigZag(next_name, strip, origin=strip.copy()))
                 next_name += 1
         strips_labeled = it.sum_imgs_colored([r.img for r in new_l_regions])
         self.l_regions = new_l_regions
@@ -1145,6 +1151,8 @@ class ZigZagRegions:
                     path_radius,
                 )
                 zig_options.append(new_zigzag_c)
+                contour_img = it.points_to_img(pt.contour_to_list(contours),  np.zeros_like(lines))
+                lines_limitrofes = it.image_subtract(contour_img, mt.dilation(lines, kernel_size=path_radius-1))
                 with Timer("   Calculating best route:"):
                     zig_fills = [
                         np.zeros_like(zig_options) for i in range(len(zig_options))
@@ -1167,6 +1175,7 @@ class ZigZagRegions:
                                 )
                     zig_sums = [np.sum(x) for x in zig_fills]
                     new_zigzag = zig_options[np.argmax(zig_sums)]
+                    new_zigzag = np.logical_or(lines_limitrofes, new_zigzag)
                     new_trail = mt.dilation(
                         new_zigzag.astype(np.uint8), kernel_size=path_radius
                     )
@@ -1178,20 +1187,24 @@ class ZigZagRegions:
                         new_zigzag, path_radius, iterative_prune=4
                     )
                     l_region.route = new_zigzag
-                if np.argmax(zig_sums) == 4:
+                if np.argmax(zig_sums) == 0:
+                    l_region.route_b = np.logical_or(lines_limitrofes, zig_options[1])
+                elif np.argmax(zig_sums) == 1:
+                    l_region.route_b = np.logical_or(lines_limitrofes, zig_options[0])
+                elif np.argmax(zig_sums) == 2:
+                    l_region.route_b = np.logical_or(lines_limitrofes, zig_options[3])
+                elif np.argmax(zig_sums) == 3:
+                    l_region.route_b = np.logical_or(lines_limitrofes, zig_options[2])
+                elif np.argmax(zig_sums) == 4:
                     l_region.route_b = copy.deepcopy(l_region.route)
-                else:
-                    l_region.route_b = np.logical_or(
-                        new_lines, (it.image_subtract(internal_border_img, new_zigzag))
+                ends_n = len(pt.img_to_points(mt.hitmiss_ends_v2(l_region.route_b)))
+                if ends_n > 2:
+                    new_zigzag_b = sk.medial_axis(l_region.route_b, path_radius)
+                    new_zigzag_b, _, _ = sk.prune(
+                        new_zigzag_b, path_radius, iterative_prune=4
                     )
-                    ends_n = len(pt.img_to_points(mt.hitmiss_ends_v2(l_region.route_b)))
-                    if ends_n > 2:
-                        new_zigzag_b = sk.medial_axis(l_region.route_b, path_radius)
-                        new_zigzag_b, _, _ = sk.prune(
-                            new_zigzag_b, path_radius, iterative_prune=4
-                        )
-                        l_region.route_b = new_zigzag_b
-                        ends_n = len(pt.img_to_points(mt.hitmiss_ends_v2(new_zigzag_b)))
+                    l_region.route_b = new_zigzag_b
+                    ends_n = len(pt.img_to_points(mt.hitmiss_ends_v2(new_zigzag_b)))
                 l_region.no_w_route = copy.deepcopy(l_region.route)
                 l_region.no_w_route_b = copy.deepcopy(l_region.route_b)
                 l_region.trail = new_trail
@@ -1798,10 +1811,10 @@ def make_weaving_wide_route(
             extr_int_ptsV2,
             repeated_points=ci1_repeated + ci2_repeated,
         )
-        # for line in lines_limitrofes_separadas:
-        #     superposition = np.sum(np.logical_and(line, new_zigzag))
-        #     if superposition < 4:
-        #         new_zigzag = np.logical_or(new_zigzag, line)
+        for line in lines_limitrofes_separadas:
+            superposition = np.sum(np.logical_and(line, new_zigzag))
+            if superposition < 4:
+                new_zigzag = np.logical_or(new_zigzag, line)
         if np.sum(cutted_corners) > 0:
             separated, _, n = it.divide_by_connected(cutted_corners)
             ends = pt.img_to_points(mt.hitmiss_ends_v2(new_zigzag))
@@ -1823,10 +1836,10 @@ def make_weaving_wide_route(
                 new_zigzag = np.logical_or(new_zigzag, link)
             new_zigzag = np.logical_or(new_zigzag, cutted_corners)
         new_zigzag = sk.medial_axis(new_zigzag, 2)
-        # for line in lines_limitrofes_separadas:
-        #     superposition = np.sum(np.logical_and(line, new_zigzag_b))
-        #     if superposition < 4:
-        #         new_zigzag_b = np.logical_or(new_zigzag_b, line)
+        for line in lines_limitrofes_separadas:
+            superposition = np.sum(np.logical_and(line, new_zigzag_b))
+            if superposition < 4:
+                new_zigzag_b = np.logical_or(new_zigzag_b, line)
         if np.sum(cutted_corners) > 0:
             separated, _, n = it.divide_by_connected(cutted_corners)
             ends = pt.img_to_points(mt.hitmiss_ends_v2(new_zigzag_b))

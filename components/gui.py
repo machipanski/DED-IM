@@ -1,4 +1,4 @@
-from easygui import multenterbox, fileopenbox, buttonbox, choicebox, msgbox
+from easygui import multenterbox, fileopenbox, buttonbox, choicebox, msgbox, enterbox
 from components.files import System_Paths
 import os
 import re
@@ -12,33 +12,59 @@ def ask_load_or_begin():
     reply = buttonbox(msg, choices=choices)
     return reply
 
-
 def load_model(folders: System_Paths) -> List[str]:
     """Opens a box to explore files and captures the path"""
     os.chdir(folders.input)
-    path_input = fileopenbox()
+    path_input = fileopenbox(msg="Select an Model input file", filetypes=["*.pgm;*.stl;*.STL", "*.STL", "*.pgm", "*.stl", "*.*"], default="*.pgm;*.stl;*.STL")
     file_name = re.sub(folders.input, "", path_input)
     os.chdir(folders.home)
     return path_input, file_name
 
-
-def find_saved_file(folders: System_Paths) -> List[str]:
+def load_HDF5(folders: System_Paths) -> List[str]:
     """Opens a box to explore files and captures the path"""
     os.chdir(folders.output)
-    path_input = fileopenbox(msg="Select an HDF5 file", filetypes=["*.hdf5"])
-    os.chdir(folders.home)
+    path_input = fileopenbox(msg="Select an HDF5 file", filetypes=["*.hdf5"], default="*.hdf5")
     file_name = re.sub(folders.input, "", path_input)
+    os.chdir(folders.home)
     folders.save_file_name = file_name
-    return file_name
+    return path_input, file_name
 
-
-def open_file(folders: System_Paths) -> List[str]:
+def load_Gcode(folders: System_Paths) -> List[str]:
     """Opens a box to explore files and captures the path"""
     os.chdir(folders.output)
-    path_input = fileopenbox(msg="Select an HDF5 file", filetypes=["*.hdf5"])
-    os.chdir(folders.home)
+    path_input = fileopenbox(msg="Select a file", filetypes=["*.gcode", "*.nc", "*.tap"], default="*.gcode")
     file_name = re.sub(folders.input, "", path_input)
-    return file_name
+    os.chdir(folders.home)
+    return path_input, file_name
+
+def load_DXF(folders: System_Paths) -> List[str]:
+    """Opens a box to explore files and captures the path"""
+    os.chdir(folders.output)
+    path_input = fileopenbox(msg="Select a file", filetypes=["*.dxf, .DXF"], default="*.dxf, .DXF")
+    file_name = re.sub(folders.input, "", path_input)
+    os.chdir(folders.home)
+    return path_input, file_name
+
+def load_and_rename_hdf5(folders: System_Paths) -> str | None:
+    """Selects an HDF5 file, asks for a new name, and renames its metadata and file."""
+    file_path, file_name = load_HDF5(folders)
+    if not file_path:
+        return None
+
+    current_name = os.path.splitext(os.path.basename(file_path))[0]
+    new_name = enterbox(
+        "Enter the new HDF5 file name:",
+        "Rename HDF5 file",
+        default=current_name,
+    )
+    if not new_name:
+        return None
+
+    try:
+        return folders.rename_hdf5_file(file_path, new_name)
+    except (OSError, ValueError) as error:
+        msgbox(str(error), "Could not rename HDF5 file")
+        return None
 
 
 def ask_parameters_constructor(msg, title, fieldNames, fieldDefs):
@@ -192,7 +218,7 @@ def ask_parameters_weaving():
     msg = "Internal Weaving parameters"
     title = "Internal Weaving parameters"
     fieldNames = ["Internal Weaving? (1yes/0no)", "new weavings sobrep"]
-    fieldDefs = [1, 50]
+    fieldDefs = [1, 43]
     return ask_parameters_constructor(msg, title, fieldNames, fieldDefs)
 
 

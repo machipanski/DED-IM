@@ -1814,17 +1814,19 @@ def organize_points_cw(pts, origin=[]):
     return organized
 
 
-def rotate_path_odd_layer(coords, base_frame):
-    new_coords = []
-    for p in coords:
-        if list(p) == [0, 0]:
-            new_coords.append(p)
-        else:
-            y, x = p
-            angler = (270) * math.pi / 180
-            newx = int(x * math.cos(angler) - y * math.sin(angler))
-            newy = int(x * math.sin(angler) + y * math.cos(angler)) + base_frame[1]
-            new_coords.append([newy, newx])
+def rotate_path_odd_layer(coords, base_frame, rotations=1):
+    new_coords = list(coords)
+    frame_height, frame_width = base_frame[:2]
+    for _ in range(rotations % 4):
+        rotated_coords = []
+        for point in new_coords:
+            if list(point) == [0, 0]:
+                rotated_coords.append(point)
+            else:
+                y, x = point
+                rotated_coords.append([frame_width - 1 - x, y])
+        new_coords = rotated_coords
+        frame_height, frame_width = frame_width, frame_height
     return new_coords
 
 
@@ -2191,11 +2193,11 @@ def region_points(layer: Layer, island: Island, folders: System_Paths):
     pts_tw = points_from_region(layer.name, folders, island, tw=True)
     pts_cont = points_from_region(layer.name, folders, island, offsets=True)
     pts_larg = points_from_region(layer.name, folders, island, zigzags=True)
-    if layer.odd_layer == 1:
-        pts_bridg = rotate_path_odd_layer(pts_bridg, layer.base_frame)
-        pts_tw = rotate_path_odd_layer(pts_tw, layer.base_frame)
-        pts_cont = rotate_path_odd_layer(pts_cont, layer.base_frame)
-        pts_larg = rotate_path_odd_layer(pts_larg, layer.base_frame)
+    if layer.odd_layer != 0:
+        pts_bridg = rotate_path_odd_layer(pts_bridg, layer.base_frame, layer.odd_layer)
+        pts_tw = rotate_path_odd_layer(pts_tw, layer.base_frame, layer.odd_layer)
+        pts_cont = rotate_path_odd_layer(pts_cont, layer.base_frame, layer.odd_layer)
+        pts_larg = rotate_path_odd_layer(pts_larg, layer.base_frame, layer.odd_layer)
     return pts_bridg, pts_tw, pts_cont, pts_larg
 
 

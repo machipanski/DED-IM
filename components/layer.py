@@ -73,7 +73,8 @@ class Layer:
         self.program_cont: str = ""
         self.program_larg: str = ""
         self.program_bridg: str = ""
-        self.layer_height: float = 0
+        self.this_layer_height: float = 0
+        self.total_layer_height: float = 0
         self.diam_tw_real: float = 0
         self.diam_cont_real: float = 0
         self.diam_larg_real: float = 0
@@ -181,7 +182,10 @@ class Layer:
                 island_route_path, np.zeros(self.base_frame)
             )
             folders.save_path_as_gif(
-                island_route_path, 30, self.base_frame, output_path="finalpath.gif"
+                island_route_path,
+                30,
+                self.base_frame,
+                output_path=f"finalpath_{self.name}_{island.name}.gif",
             )
             # island.regions = []
             # for route in itr:
@@ -238,10 +242,10 @@ class Layer:
         final_sequence_img = it.chain_to_lines(
             final_sequence, np.zeros(self.base_frame)
         )
-        if self.odd_layer == 1:
-            print("   Layer Rotated 90 degrees")
+        if self.odd_layer != 0:
+            print(f"   Layer Rotated {90 * self.odd_layer} degrees")
             final_sequence = path_tools.rotate_path_odd_layer(
-                final_sequence, self.base_frame
+                final_sequence, self.base_frame, self.odd_layer
             )
             final_sequence_img = it.chain_to_lines(
                 final_sequence,
@@ -249,7 +253,7 @@ class Layer:
             )
             if final_jumps:
                 final_jumps = path_tools.rotate_path_odd_layer(
-                    final_jumps, self.base_frame
+                    final_jumps, self.base_frame, self.odd_layer
                 )
         self.layer_final_path = Path(
             "layer_final_route",
@@ -299,76 +303,86 @@ class Layer:
             folders.save_external_routes_hdf5(self.name, self.islands)
         return
 
-    def no_treat_routes_external(self, folders: System_Paths, epsilon=0.7):
+    def no_treat_routes_external(self, epsilon=0.7):
         with Timer("  External routes to chains"):
-            folders.load_islands_hdf5(self)
             for isl in self.islands:
+                print(      "Layer: ", self.name, "Island: ", isl.name, "\n")
                 regions_imgs = []
                 external_chains = []
                 simplified_imgs = []
-                for isl in self.islands:
-                    folders.load_offsets_hdf5(self.name, isl)
-                    if hasattr(isl, "offsets"):
+                if hasattr(isl, "offsets"):
+                    if (
+                        hasattr(isl.offsets, "regions")
+                        and len(isl.offsets.regions) > 0
+                    ):
                         if (
-                            hasattr(isl.offsets, "regions")
-                            and len(isl.offsets.regions) > 0
+                            hasattr(isl.offsets.regions[0], "route")
+                            and len(isl.offsets.regions[0].route) > 0
                         ):
-                            if (
-                                hasattr(isl.offsets.regions[0], "route")
-                                and len(isl.offsets.regions[0].route) > 0
-                            ):
-                                for reg in isl.offsets.regions:
-                                    regions_imgs.append(reg.route.astype(np.uint16))
+                            for reg in isl.offsets.regions:
+                                regions_imgs.append(reg.route.astype(np.uint16))
+                                simplified_chain = path_tools.simplify_seq(
+                                    reg.route, epsilon
+                                )
+                                # simplified_chain.pop()
+                                external_chains.append(simplified_chain)
+                                simplified_imgs.append(
+                                    it.chain_to_lines(
+                                        simplified_chain, np.zeros_like(reg.route)
+                                    )
+                                )
+                if hasattr(isl, "bridges"):
+                    if hasattr(isl.bridges, "offset_bridges"):
+                        if len(isl.bridges.offset_bridges) > 0:
+                            for bridg in isl.bridges.offset_bridges:
+                                if np.sum(bridg.route_b) > 0:
+                                    regions_imgs.append(
+                                        bridg.route_b.astype(np.uint16)
+                                    )
                                     simplified_chain = path_tools.simplify_seq(
-                                        reg.route, epsilon
+                                        bridg.route_b, epsilon
                                     )
                                     # simplified_chain.pop()
                                     external_chains.append(simplified_chain)
                                     simplified_imgs.append(
                                         it.chain_to_lines(
-                                            simplified_chain, np.zeros_like(reg.route)
+                                            simplified_chain,
+                                            np.zeros(self.base_frame),
                                         )
                                     )
-                    folders.load_bridges_hdf5(self.name, isl)
-                    if hasattr(isl, "bridges"):
-                        if hasattr(isl.bridges, "offset_bridges"):
-                            if len(isl.bridges.offset_bridges) > 0:
-                                for bridg in isl.bridges.offset_bridges:
-                                    if np.sum(bridg.route) > 0:
-                                        regions_imgs.append(
-                                            bridg.route.astype(np.uint16)
+                    contours_heights, maxa, meda = mt.simulate_hight(
+                        (it.sum_imgs(regions_imgs)>0).astype(np.uint8),
+                        self.path_radius_cont,
+                        3,
+                        axis_ratio=1000,
+                    )                
+                    if hasattr(isl.bridges, "cross_over_bridges"):
+                        if len(isl.bridges.cross_over_bridges) > 0:
+                            if hasattr(isl.bridges.cross_over_bridges[0], "route"):
+                                for bridg in isl.bridges.cross_over_bridges:
+                                    regions_imgs.append(
+                                        bridg.route_b.astype(np.uint16)
+                                    )
+                                    simplified_chain = path_tools.simplify_seq(
+                                        bridg.route_b, epsilon
+                                    )
+                                    # simplified_chain.pop()
+                                    external_chains.append(simplified_chain)
+                                    simplified_imgs.append(
+                                        it.chain_to_lines(
+                                            simplified_chain,
+                                            np.zeros(self.base_frame),
                                         )
-                                        simplified_chain = path_tools.simplify_seq(
-                                            bridg.route, epsilon
-                                        )
-                                        # simplified_chain.pop()
-                                        external_chains.append(simplified_chain)
-                                        simplified_imgs.append(
-                                            it.chain_to_lines(
-                                                simplified_chain,
-                                                np.zeros(self.base_frame),
-                                            )
-                                        )
-                        if hasattr(isl.bridges, "cross_over_bridges"):
-                            if len(isl.bridges.cross_over_bridges) > 0:
-                                if hasattr(isl.bridges.cross_over_bridges[0], "route"):
-                                    for bridg in isl.bridges.cross_over_bridges:
-                                        regions_imgs.append(
-                                            bridg.route.astype(np.uint16)
-                                        )
-                                        simplified_chain = path_tools.simplify_seq(
-                                            bridg.route, epsilon
-                                        )
-                                        # simplified_chain.pop()
-                                        external_chains.append(simplified_chain)
-                                        simplified_imgs.append(
-                                            it.chain_to_lines(
-                                                simplified_chain,
-                                                np.zeros(self.base_frame),
-                                            )
-                                        )
-                    isl_ind_routes = it.sum_imgs(regions_imgs)
-                # external_chains = path_tools.img_to_chain(isl_ind_routes)
+                                    )
+                                    predicted_filling = mt.dilation(bridg.img, kernel_size=self.path_radius_bridg) ##cuidado que não é exatamente a mesma area, tinha que ser o diferencial aqui
+                                    area_to_be_filled = np.where(predicted_filling == 0, -1, contours_heights)
+                                    missing_heights, fill_volume = it.calculate_fill_volume(area_to_be_filled, 3, 40, pixel_area=self.mm_per_pxl**2)
+                                    lenght_fill = np.sum(bridg.route) * self.mm_per_pxl
+                                    print("          Cross Over Bridge: ", bridg.name, "\n",
+                                        "           Fill volume: ", fill_volume, "mm³\n", 
+                                        "           Length fill: ", lenght_fill, "mm\n", 
+                                        "           ideal q: ", fill_volume / lenght_fill, "mm3/mm\n")
+                isl_ind_routes = it.sum_imgs(regions_imgs)
                 external_chain = []
                 jumps = []
                 for chain in external_chains:
@@ -382,81 +396,57 @@ class Layer:
                     external_chain,
                     jumps=jumps,
                 )
-                isl.external_tree_route.get_img(self.base_frame)
+                # isl.external_tree_route.get_img(self.base_frame)
+                isl.external_tree_route.img = isl_ind_routes
                 simplified_img = it.sum_imgs(simplified_imgs)
-
                 aaaaa = isl.external_tree_route.img
-        with Timer("  Saving route images"):
-            folders.save_external_routes_hdf5(self.name, self.islands)
-        return
+        return self.name, self.islands, isl_ind_routes
 
-    def no_treat_routes_internal(self, folders: System_Paths, epsilon=0.7):
+    def no_treat_routes_internal(self, external_routes, epsilon=0.7):
+        esternal_routes_hights = mt.simulate_hight(external_routes, self.path_radius_cont, 3, axis_ratio=1000)[0]
         with Timer("  External routes to chains"):
-            folders.load_islands_hdf5(self)
             for isl in self.islands:
                 regions_imgs = []
                 simplified_imgs = []
                 internal_chains = []
-                for isl in self.islands:
-                    folders.load_bulky_hdf5(self.name, isl)
-                    if hasattr(isl, "zigzags"):
-                        if (
-                            hasattr(isl.zigzags, "internal_islands")
-                            and len(isl.zigzags.internal_islands) > 0
-                        ):
-                            for intisl in isl.zigzags.internal_islands:
-                                if (
-                                    hasattr(intisl, "l_regions")
-                                    and len(intisl.l_regions) > 0
-                                ):
-                                    for reg in intisl.l_regions:
-                                        if hasattr(reg, "route"):
-                                            aaaa = reg.route
-                                            regions_imgs.append(aaaa)
-                                            simplified_chain = path_tools.simplify_seq(
-                                                aaaa, epsilon
-                                            )
-                                            # simplified_chain.pop()
-                                            internal_chains.append(simplified_chain)
-                                            simplified_imgs.append(
-                                                it.chain_to_lines(
-                                                    simplified_chain,
-                                                    np.zeros_like(reg.route),
-                                                )
-                                            )
-                                if (
-                                    hasattr(intisl, "w_regions")
-                                    and len(intisl.w_regions) > 0
-                                ):
-                                    for reg in intisl.w_regions:
-                                        if hasattr(reg, "route"):
-                                            aaaa = reg.route
-                                            regions_imgs.append(aaaa)
-                                            simplified_chain = path_tools.simplify_seq(
-                                                aaaa, epsilon
-                                            )
-                                            # simplified_chain.pop()
-                                            internal_chains.append(simplified_chain)
-                                            simplified_imgs.append(
-                                                it.chain_to_lines(
-                                                    simplified_chain,
-                                                    np.zeros_like(reg.route),
-                                                )
-                                            )
-                    folders.load_bridges_hdf5(self.name, isl)
-                    if hasattr(isl, "bridges"):
-                        if hasattr(isl.bridges, "zigzag_bridges"):
-                            if len(isl.bridges.zigzag_bridges) > 0:
-                                if (
-                                    hasattr(isl.bridges.zigzag_bridges[0], "route")
-                                    and len(isl.bridges.zigzag_bridges[0].route) > 0
-                                ):
-                                    for reg in isl.bridges.zigzag_bridges:
+                if hasattr(isl, "zigzags"):
+                    if (
+                        hasattr(isl.zigzags, "internal_islands")
+                        and len(isl.zigzags.internal_islands) > 0
+                    ):
+                        for intisl in isl.zigzags.internal_islands:
+                            int_isl_routes = np.zeros_like(intisl.img)
+                            if (
+                                hasattr(intisl, "l_regions")
+                                and len(intisl.l_regions) > 0
+                            ):
+                                for reg in intisl.l_regions:
+                                    if hasattr(reg, "route"):
                                         aaaa = reg.route
                                         regions_imgs.append(aaaa)
                                         simplified_chain = path_tools.simplify_seq(
                                             aaaa, epsilon
                                         )
+                                        int_isl_routes = it.sum_imgs([int_isl_routes, aaaa])
+                                        internal_chains.append(simplified_chain)
+                                        simplified_imgs.append(
+                                            it.chain_to_lines(
+                                                simplified_chain,
+                                                np.zeros_like(reg.route),
+                                            )
+                                        )
+                            if (
+                                hasattr(intisl, "w_regions")
+                                and len(intisl.w_regions) > 0
+                            ):
+                                for reg in intisl.w_regions:
+                                    if hasattr(reg, "route"):
+                                        aaaa = reg.route
+                                        regions_imgs.append(aaaa)
+                                        simplified_chain = path_tools.simplify_seq(
+                                            aaaa, epsilon
+                                        )
+                                        int_isl_routes = it.sum_imgs([int_isl_routes, aaaa])
                                         # simplified_chain.pop()
                                         internal_chains.append(simplified_chain)
                                         simplified_imgs.append(
@@ -465,8 +455,37 @@ class Layer:
                                                 np.zeros_like(reg.route),
                                             )
                                         )
-                    isl_ind_routes = it.sum_imgs(regions_imgs)
-                    simplified_img = it.sum_imgs(simplified_imgs)
+                            predicted_filling = mt.dilation(intisl.img, kernel_size=self.path_radius_larg) ##cuidado que não é exatamente a mesma area, tinha que ser o diferencial aqui
+                            area_to_be_filled = np.where(predicted_filling == 0, -1, esternal_routes_hights)
+                            missing_heights, fill_volume = it.calculate_fill_volume(area_to_be_filled, 3, 40, pixel_area=self.mm_per_pxl**2)
+                            lenght_fill = np.sum(int_isl_routes) * self.mm_per_pxl
+                            print("          Internal_island: ", intisl.name, "\n",
+                                  "           Fill volume: ", fill_volume, "mm³\n", 
+                                  "           Length fill: ", lenght_fill, "mm\n", 
+                                  "           ideal q: ", fill_volume / lenght_fill, "mm3/mm\n")
+                if hasattr(isl, "bridges"):
+                    if hasattr(isl.bridges, "zigzag_bridges"):
+                        if len(isl.bridges.zigzag_bridges) > 0:
+                            if (
+                                hasattr(isl.bridges.zigzag_bridges[0], "route_b")
+                                and len(isl.bridges.zigzag_bridges[0].route_b) > 0
+                            ):
+                                for reg in isl.bridges.zigzag_bridges:
+                                    aaaa = reg.route_b
+                                    regions_imgs.append(aaaa)
+                                    simplified_chain = path_tools.simplify_seq(
+                                        aaaa, epsilon
+                                    )
+                                    # simplified_chain.pop()
+                                    internal_chains.append(simplified_chain)
+                                    simplified_imgs.append(
+                                        it.chain_to_lines(
+                                            simplified_chain,
+                                            np.zeros_like(reg.route_b),
+                                        )
+                                    )
+                isl_ind_routes = it.sum_imgs(regions_imgs)
+                simplified_img = it.sum_imgs(simplified_imgs)
                 internal_chain = []
                 jumps = []
                 for chain in internal_chains:
@@ -480,11 +499,7 @@ class Layer:
                     internal_chain,
                     jumps=jumps,
                 )
-                # isl.external_tree_route.get_regions(isl)
-                # isl.external_tree_route.get_img(self.base_frame)
-        with Timer("  Saving route images"):
-            folders.save_internal_routes_hdf5(self.name, self.islands)
-        return
+        return self.name, self.islands
 
     def close_routes_internal(self, folders: System_Paths):
         folders.load_islands_hdf5(self)
@@ -600,7 +615,7 @@ class Layer:
                 hdf5_file_name = hdf5_file_name.replace(".pgm", "")
                 layer = Layer()
                 img = imread(path_input, 0)
-                layer.make_input_img("L_000", img, dpi, 0, first_layer_height, 1)
+                layer.make_input_img("L_000", img, dpi, 0, first_layer_height, first_layer_height, 1)
                 list_layers = [layer]
             # Dividing islands
             for layer in list_layers:
@@ -873,21 +888,23 @@ class Layer:
         name: str,
         img,
         dpi: int,
-        odd_layer: bool,
-        layer_height: float,
+        odd_layer: int,
+        total_layer_height: float,
+        this_layer_height: float,
         n_layers: int,
     ):
         """Uses the file paths to import the images, converts them to binary,
         and creates a Layer object for each."""
         self.name = name
         img_w_b = it.img_add_border(img)
-        if odd_layer:
+        self.odd_layer = int(odd_layer) % 4
+        for _ in range(self.odd_layer):
             img_w_b = it.rotate_img_cw(img_w_b)
-            self.odd_layer = 1
         self.dpi = dpi
         self.base_frame = img_w_b.shape
         self.n_layers = n_layers
-        self.layer_height = layer_height
+        self.total_layer_height = total_layer_height
+        self.this_layer_height = this_layer_height
         self.original_img = img_w_b
         return
 

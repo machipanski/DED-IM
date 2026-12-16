@@ -2,6 +2,7 @@
 
 echo "First arg: $1"
 echo "Second arg: $2"
+echo "Third arg: $3"
 
 # if [ $# -ne 1 ]; then
 #         echo "EXEMPLOR DE USO: $0 stl_suporte/peca_suporte_2.stl";
@@ -43,7 +44,7 @@ echo "Script executed from: ${PWD}"
 
 ./main -Incremental \
     -model $1 \
-    -thickness 2.0 \
+    -thickness $3 \
     -adaptive false \
     -3D \
     -rotate false \

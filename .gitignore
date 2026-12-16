@@ -5,5 +5,5 @@ input/stl_models/nao funfando
 input/single layer examples/nao funfante
 components/requirementsbackup.txt
 output/*
-input/sliced/*
+input/*
 # !input/sliced/

@@ -588,7 +588,7 @@ class BridgeRegions:
         norm_reduced_filtered_origins = filter_trunks_if_tip_minimum(
             norm_reduced_origins
         )
-        bbb = norm_reduced_origins[0]
+        # bbb = norm_reduced_origins[0]
         processed_trunks = []
         with concurrent.futures.ThreadPoolExecutor() as executor:
             results = [

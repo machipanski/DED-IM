@@ -6,7 +6,7 @@ from components.thin_walls import ThinWallRegions, ThinWall
 from components.large_areas import Sub_island, ZigZag, ZigZagRegions
 from components.layer import Layer, Island
 from components.path_tools import Path
-from cv2 import imread
+from cv2 import imread, imwrite, line, LINE_8
 from dataclasses import dataclass
 from PIL import Image, ImageDraw
 import numpy as np
@@ -18,6 +18,12 @@ import subprocess
 import datetime
 import h5py
 import yaml
+# import ezdxf
+from ezdxf import path as ezdxf_path
+from ezdxf import units as ezdxf_units
+from ezdxf import readfile as ezdxf_readfile
+from ezdxf import new as ezdxf_new
+import re
 
 if TYPE_CHECKING:
     from typing import List
@@ -137,6 +143,62 @@ class System_Paths:
         save_file = h5py.File(project_file_path, "a")
         self.save_file_name = save_file_name
         return save_file
+
+    def rename_hdf5_file(self, file_path: str, new_name: str) -> str:
+        """Renames an HDF5 file and updates string attributes containing its old name."""
+        file_path = os.path.abspath(file_path)
+        old_filename = os.path.basename(file_path)
+        extension = os.path.splitext(old_filename)[1]
+        old_name = os.path.splitext(old_filename)[0]
+        new_name = os.path.basename(new_name.strip())
+        if new_name.lower().endswith(extension.lower()):
+            new_name = new_name[: -len(extension)]
+        if not new_name or new_name in {".", ".."}:
+            raise ValueError("The new HDF5 file name cannot be empty.")
+
+        new_path = os.path.join(os.path.dirname(file_path), new_name + extension)
+        if new_path != file_path and os.path.exists(new_path):
+            raise FileExistsError(f"An HDF5 file named '{new_name + extension}' already exists.")
+
+        def replace_name(value):
+            if isinstance(value, (bytes, np.bytes_)):
+                return bytes(value).replace(old_name.encode(), new_name.encode())
+            if isinstance(value, str):
+                return value.replace(old_name, new_name)
+            if isinstance(value, np.ndarray) and value.dtype.kind in "SUO":
+                flat_values = value.reshape(-1).tolist()
+                if not all(isinstance(item, (str, bytes, np.bytes_)) for item in flat_values):
+                    return value
+                replaced = [replace_name(item) for item in flat_values]
+                if value.dtype.kind == "S":
+                    width = max((len(item) for item in replaced), default=1)
+                    return np.asarray(replaced, dtype=f"S{width}").reshape(value.shape)
+                if value.dtype.kind == "U":
+                    return np.asarray(replaced, dtype=str).reshape(value.shape)
+                return np.asarray(replaced, dtype=h5py.string_dtype("utf-8")).reshape(value.shape)
+            return value
+
+        with h5py.File(file_path, "r+") as save_file:
+            objects = [save_file]
+            save_file.visititems(lambda _name, obj: objects.append(obj))
+            for obj in objects:
+                for key in list(obj.attrs):
+                    original = obj.attrs[key]
+                    renamed = replace_name(original)
+                    if isinstance(original, (str, bytes, np.bytes_)) or (
+                        isinstance(original, np.ndarray)
+                        and original.dtype.kind in "SUO"
+                    ):
+                        if not np.array_equal(original, renamed):
+                            del obj.attrs[key]
+                            obj.attrs[key] = renamed
+
+        os.rename(file_path, new_path)
+        self.output = os.path.dirname(new_path)
+        self.project_output = self.output
+        self.save_file_name = os.path.basename(new_path)
+        self.selected = new_name
+        return new_path
 
     def list(self, origins=0, layers=0, isles=0):
         """Lists files in the specified directories."""
@@ -1020,25 +1082,25 @@ class System_Paths:
         """Calls the slicer script to slice the input file."""
         list_layers = []
         os.chdir(self.slicer)
-        subprocess.run(["./run-single-model.sh", path_input, str(dpi)])
+        subprocess.run(["./run-single-model.sh", path_input, str(dpi),str(layer_height)])
         layers_imgs_names = self.list(origins=1)
         n_layers = len(layers_imgs_names)
         os.chdir(self.sliced)
         last_layer_height = 0
         for i, file_path in enumerate(layers_imgs_names):
-            this_layer_height = last_layer_height + (
+            total_layer_height = last_layer_height + (
                 first_layer_height if i == 0 else layer_height
             )
             img = imread(file_path, 0)
             if np.sum(img) > 0:
                 layer = Layer()
                 layer.make_input_img(
-                    f"L_{i:03d}", img, dpi, i % 2, this_layer_height, n_layers
+                    f"L_{i:03d}", img, dpi, i % 4, total_layer_height, layer_height, n_layers
                 )
             else:
                 print(f"ERROR: Layer {i} is empty, skipping...")
                 break
-            last_layer_height = this_layer_height
+            last_layer_height = total_layer_height
             list_layers.append(layer)
         os.chdir(self.home)
         return list_layers
@@ -1167,3 +1229,204 @@ class Config:
             ).__dict__
         )
         self.updateConfigs()
+
+def dxf_to_pgm(dxf_path, retx, rety, output_path=None, dpi=300, unit_to_mm=None, margin_px=1):
+    """Rasterize DXF geometry inside its outer frame, scaled to retx x rety mm."""
+    # import ezdxf
+    
+    if dpi <= 0:
+        raise ValueError("dpi must be greater than zero")
+    if retx <= 0 or rety <= 0:
+        raise ValueError("retx and rety must be greater than zero")
+    if margin_px < 0:
+        raise ValueError("margin_px cannot be negative")
+
+    document = ezdxf_readfile(dxf_path)
+    if unit_to_mm is None:
+        drawing_units = document.header.get("$INSUNITS", 0)
+        unit_to_mm = (
+            ezdxf_units.conversion_factor(drawing_units, ezdxf_units.MM)
+            if drawing_units
+            else 1.0
+        )
+    if unit_to_mm <= 0:
+        raise ValueError("unit_to_mm must be greater than zero")
+
+    paths = []
+    flattening_distance = 0.2 * 25.4 / (dpi * unit_to_mm)
+    for entity in document.modelspace():
+        try:
+            entity_path = ezdxf_path.make_path(entity)
+            vertices = np.asarray(
+                list(entity_path.flattening(distance=flattening_distance, segments=8)),
+                dtype=float,
+            )
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if len(vertices) >= 2 and np.isfinite(vertices[:, :2]).all():
+            paths.append(vertices[:, :2])
+
+    if not paths:
+        raise ValueError("The DXF contains no supported drawable modelspace geometry")
+
+    all_points = np.concatenate(paths, axis=0)
+    min_x, min_y = all_points.min(axis=0)
+    max_x, max_y = all_points.max(axis=0)
+    frame_width = max_x - min_x
+    frame_height = max_y - min_y
+    tolerance = max(frame_width, frame_height, 1.0) * 1e-8
+    if frame_width <= tolerance or frame_height <= tolerance:
+        raise ValueError("The DXF outer frame must have nonzero width and height")
+
+    frame_edges = {
+        "bottom": [],
+        "top": [],
+        "left": [],
+        "right": [],
+    }
+    frame_entity_indices = set()
+    for entity_index, vertices in enumerate(paths):
+        for start, end in zip(vertices[:-1], vertices[1:]):
+            x1, y1 = start
+            x2, y2 = end
+            if abs(y1 - min_y) <= tolerance and abs(y2 - min_y) <= tolerance:
+                frame_edges["bottom"].append((min(x1, x2), max(x1, x2)))
+                frame_entity_indices.add(entity_index)
+            elif abs(y1 - max_y) <= tolerance and abs(y2 - max_y) <= tolerance:
+                frame_edges["top"].append((min(x1, x2), max(x1, x2)))
+                frame_entity_indices.add(entity_index)
+            elif abs(x1 - min_x) <= tolerance and abs(x2 - min_x) <= tolerance:
+                frame_edges["left"].append((min(y1, y2), max(y1, y2)))
+                frame_entity_indices.add(entity_index)
+            elif abs(x1 - max_x) <= tolerance and abs(x2 - max_x) <= tolerance:
+                frame_edges["right"].append((min(y1, y2), max(y1, y2)))
+                frame_entity_indices.add(entity_index)
+
+    def edge_is_complete(intervals, edge_start, edge_end):
+        covered_until = edge_start
+        for interval_start, interval_end in sorted(intervals):
+            if interval_start > covered_until + tolerance:
+                return False
+            covered_until = max(covered_until, interval_end)
+        return covered_until >= edge_end - tolerance
+
+    if not (
+        edge_is_complete(frame_edges["bottom"], min_x, max_x)
+        and edge_is_complete(frame_edges["top"], min_x, max_x)
+        and edge_is_complete(frame_edges["left"], min_y, max_y)
+        and edge_is_complete(frame_edges["right"], min_y, max_y)
+    ):
+        raise ValueError("The DXF must contain an axis-aligned rectangular outer frame")
+
+    drawing_paths = [
+        vertices
+        for entity_index, vertices in enumerate(paths)
+        if entity_index not in frame_entity_indices
+    ]
+    if not drawing_paths:
+        raise ValueError("The DXF outer frame contains no drawable geometry")
+
+    pixels_per_unit_x = retx * dpi / 25.4 / frame_width
+    pixels_per_unit_y = rety * dpi / 25.4 / frame_height
+    width = int(np.ceil(retx * dpi / 25.4)) + 2 * margin_px + 1
+    height = int(np.ceil(rety * dpi / 25.4)) + 2 * margin_px + 1
+    image = np.full((height, width), 255, dtype=np.uint8)
+
+    for points in drawing_paths:
+        pixels = np.column_stack(
+            (
+                np.rint((points[:, 0] - min_x) * pixels_per_unit_x + margin_px),
+                np.rint((max_y - points[:, 1]) * pixels_per_unit_y + margin_px),
+            )
+        ).astype(np.int32)
+        for start, end in zip(pixels[:-1], pixels[1:]):
+            line(image, tuple(start), tuple(end), 0, 1, lineType=LINE_8)
+
+    if output_path is None:
+        output_path = os.path.splitext(dxf_path)[0] + ".pgm"
+    if not imwrite(output_path, image):
+        raise OSError(f"Could not write PGM file: {output_path}")
+    return output_path
+
+def gcode_to_dxf(gcode_path, output_path=None):
+    """Convert linear G1 XY moves from a G-code file into a DXF polyline drawing."""
+    if output_path is None:
+        output_path = os.path.splitext(gcode_path)[0] + ".dxf"
+
+    document = ezdxf_new("R2010")
+    document.header["$INSUNITS"] = ezdxf_units.MM
+    modelspace = document.modelspace()
+
+    position = {"X": 0.0, "Y": 0.0, "Z": 0.0}
+    absolute_mode = True
+    unit_scale = 1.0
+    motion_mode = None
+    current_path = []
+    path_count = 0
+
+    def flush_path():
+        nonlocal path_count
+        if len(current_path) >= 2:
+            modelspace.add_lwpolyline(current_path)
+            path_count += 1
+        current_path.clear()
+
+    with open(gcode_path, "r", encoding="utf-8-sig", errors="replace") as gcode_file:
+        for raw_line in gcode_file:
+            line = re.sub(r"\([^)]*\)", "", raw_line).split(";", 1)[0]
+            words = re.findall(
+                r"([A-Z])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[-+]?\d+)?)",
+                line.upper(),
+            )
+            if not words:
+                continue
+
+            axes = {}
+            for letter, value in words:
+                number = float(value)
+                if letter == "G":
+                    if abs(number - 20.0) < 1e-9:
+                        unit_scale = 25.4
+                    elif abs(number - 21.0) < 1e-9:
+                        unit_scale = 1.0
+                    elif abs(number - 90.0) < 1e-9:
+                        absolute_mode = True
+                    elif abs(number - 91.0) < 1e-9:
+                        absolute_mode = False
+                    elif abs(number - 0.0) < 1e-9:
+                        motion_mode = 0
+                    elif abs(number - 1.0) < 1e-9:
+                        motion_mode = 1
+                    elif abs(number - 2.0) < 1e-9 or abs(number - 3.0) < 1e-9:
+                        motion_mode = None
+                        flush_path()
+                    elif number in (28.0, 30.0, 53.0, 92.0):
+                        motion_mode = None
+                        flush_path()
+                elif letter in position:
+                    axes[letter] = number * unit_scale
+
+            if not axes or motion_mode is None:
+                continue
+
+            old_xy = (position["X"], position["Y"])
+            for axis, value in axes.items():
+                position[axis] = value if absolute_mode else position[axis] + value
+            new_xy = (position["X"], position["Y"])
+
+            if motion_mode == 0:
+                flush_path()
+            elif "X" in axes or "Y" in axes:
+                if not current_path:
+                    current_path.append(old_xy)
+                if new_xy != current_path[-1]:
+                    current_path.append(new_xy)
+            elif "Z" in axes:
+                flush_path()
+
+    flush_path()
+    if path_count == 0:
+        raise ValueError("The G-code contains no drawable G1 XY movements")
+
+    document.saveas(output_path)
+    return output_path

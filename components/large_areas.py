@@ -647,12 +647,12 @@ class Sub_island:
                     if vizinho_escolhido in region.viz_up:
                         region.viz_up == monotonic_regions[vizinho_escolhido].viz_up
         monotonic_regions = list(filter(lambda x: x.remove == False, monotonic_regions))
-        new_labeled = np.zeros_like(monotonic_regions[0].img)
+        new_labeled = np.zeros_like(self.img)
         for i in np.arange(0, len(monotonic_regions)):
             fragmento = monotonic_regions[i].img.astype(np.uint) * (i + 1)
             new_labeled = np.add(new_labeled, fragmento)
         labeled_monotonic_regions = new_labeled
-        areas_somadas = np.zeros_like(monotonic_regions[0].img)
+        areas_somadas = np.zeros_like(self.img)
         for a in monotonic_regions:
             areas_somadas = np.add(areas_somadas, a.img)
         return monotonic_regions, labeled_monotonic_regions, areas_somadas

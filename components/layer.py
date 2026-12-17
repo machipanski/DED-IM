@@ -6,6 +6,7 @@ from re import sub
 import re
 
 from click import style
+from components import gcode_tools
 import numpy as np
 import concurrent.futures
 from cv2 import imread
@@ -71,7 +72,8 @@ class Layer:
         self.base_frame = []
         self.program_tw: str = ""
         self.program_cont: str = ""
-        self.program_larg: str = ""
+        self.program_larg_zz: str = ""
+        self.program_larg_w: str = ""
         self.program_bridg: str = ""
         self.this_layer_height: float = 0
         self.total_layer_height: float = 0
@@ -353,7 +355,7 @@ class Layer:
                     contours_heights, maxa, meda = mt.simulate_hight(
                         (it.sum_imgs(regions_imgs)>0).astype(np.uint8),
                         self.path_radius_cont,
-                        3,
+                        self.this_layer_height,
                         axis_ratio=1000,
                     )                
                     if hasattr(isl.bridges, "cross_over_bridges"):
@@ -376,7 +378,7 @@ class Layer:
                                     )
                                     predicted_filling = mt.dilation(bridg.img, kernel_size=self.path_radius_bridg) ##cuidado que não é exatamente a mesma area, tinha que ser o diferencial aqui
                                     area_to_be_filled = np.where(predicted_filling == 0, -1, contours_heights)
-                                    missing_heights, fill_volume = it.calculate_fill_volume(area_to_be_filled, 3, 40, pixel_area=self.mm_per_pxl**2)
+                                    missing_heights, fill_volume = it.calculate_fill_volume(area_to_be_filled, self.this_layer_height, 40, pixel_area=self.mm_per_pxl**2)
                                     lenght_fill = np.sum(bridg.route) * self.mm_per_pxl
                                     print("          Cross Over Bridge: ", bridg.name, "\n",
                                         "           Fill volume: ", fill_volume, "mm³\n", 
@@ -403,7 +405,7 @@ class Layer:
         return self.name, self.islands, isl_ind_routes
 
     def no_treat_routes_internal(self, external_routes, epsilon=0.7):
-        esternal_routes_hights = mt.simulate_hight(external_routes, self.path_radius_cont, 3, axis_ratio=1000)[0]
+        esternal_routes_hights = mt.simulate_hight(external_routes, self.path_radius_cont, self.this_layer_height, axis_ratio=1000)[0]
         with Timer("  External routes to chains"):
             for isl in self.islands:
                 regions_imgs = []
@@ -457,12 +459,25 @@ class Layer:
                                         )
                             predicted_filling = mt.dilation(intisl.img, kernel_size=self.path_radius_larg) ##cuidado que não é exatamente a mesma area, tinha que ser o diferencial aqui
                             area_to_be_filled = np.where(predicted_filling == 0, -1, esternal_routes_hights)
-                            missing_heights, fill_volume = it.calculate_fill_volume(area_to_be_filled, 3, 40, pixel_area=self.mm_per_pxl**2)
+                            missing_heights, fill_volume = it.calculate_fill_volume(area_to_be_filled, self.this_layer_height, 40, pixel_area=self.mm_per_pxl**2)
                             lenght_fill = np.sum(int_isl_routes) * self.mm_per_pxl
+                            w_configurations = files.Config("welding_config.yaml")
+                            diam_larg_zz, sobrep_larg_zz, vel_larg_zz, wfs_larg_zz, on_pause_larg_zz, off_pause_larg_zz = (
+                                gcode_tools.get_program_params(self.program_larg_zz, w_configurations.lista_programas)
+                            )
+                            # diam_larg_w, sobrep_larg_w, vel_larg_w, wfs_larg_w, on_pause_larg_w, off_pause_larg_w = (
+                            #     gcode_tools.get_program_params(self.program_larg_w, w_configurations.lista_programas)
+                            # )
+                            area_real_wire = np.pi * (1/2)**2
+                            volume_wire_per_lenght = wfs_larg_zz * area_real_wire
+                            ideal_speed = 0.84 * (volume_wire_per_lenght / (fill_volume / lenght_fill)) # Esse 0.81 foi sugerido como compensação do volume de retangular para cilíndrico, mas ainda precisa ser melhor estudado
+                            intisl.med_vel = ideal_speed
                             print("          Internal_island: ", intisl.name, "\n",
+                                  "           Layer height: ", self.this_layer_height, "mm\n", 
                                   "           Fill volume: ", fill_volume, "mm³\n", 
                                   "           Length fill: ", lenght_fill, "mm\n", 
-                                  "           ideal q: ", fill_volume / lenght_fill, "mm3/mm\n")
+                                  "           ideal q: ", fill_volume / lenght_fill, "mm3/mm\n"
+                                  "           ideal speed: ", ideal_speed, "mm/min\n")
                 if hasattr(isl, "bridges"):
                     if hasattr(isl.bridges, "zigzag_bridges"):
                         if len(isl.bridges.zigzag_bridges) > 0:
@@ -577,16 +592,18 @@ class Layer:
         path_input: str,
         file_name: str,
         dpi: int,
-        layer_height: float,
         first_layer_height: float,
+        second_third_layer_height: float,
+        fourth_beyond_layer_height: float,
     ):
         """
         :param folders: System_Paths: object with the paths to save and load files
         :path_input: str: path for the file to be sliced
         :file_name: str: name of the file
         :param dpi: int: Density of pixels per inch for the image generation
-        :layer_height: float: height of each layer
         :param first_layer_height: float: height of the first layer
+        :param second_third_layer_height: float: height of the second and third layers
+        :param fourth_beyond_layer_height: float: height of the fourth and beyond layers
 
         :return: List[Layer]: list of Layer objects created from the input file
 
@@ -607,7 +624,7 @@ class Layer:
                 hdf5_file_name = hdf5_file_name.replace(".stl", "")
                 hdf5_file_name = hdf5_file_name.replace(".STL", "")
                 list_layers = folders.call_slicer(
-                    file_name, path_input, dpi, layer_height, first_layer_height
+                    file_name, path_input, dpi, first_layer_height, second_third_layer_height, fourth_beyond_layer_height
                 )
             else:
                 # 2D image
@@ -1386,9 +1403,11 @@ class Layer:
     def make_bulky(
         self,
         folders: System_Paths,
-        d_larg: float,
+        d_larg_zz: float,
+        d_larg_w: float,
         sob_larg_per: float,
-        name_prog: str,
+        name_prog_zz: str,
+        name_prog_w: str,
         large_weaving_limmit: int,
         style: int,
     ):
@@ -1472,10 +1491,11 @@ class Layer:
                     )
             return island
 
-        self.program_larg = name_prog
-        self.diam_larg_real = d_larg
+        self.program_larg_zz = name_prog_zz
+        self.program_larg_w = name_prog_w
+        self.diam_larg_real = d_larg_zz
         self.sob_larg_per = sob_larg_per
-        d_larg_pxl = d_larg * self.pxl_per_mm
+        d_larg_pxl = d_larg_zz * self.pxl_per_mm
         self.path_radius_larg = round(d_larg_pxl * 0.5)
         folders.save_props_hdf5(f"/{self.name}", self.__dict__)
         folders.load_islands_hdf5(self)

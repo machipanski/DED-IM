@@ -45,8 +45,10 @@ def program_change_UFSC(
     wfs_cont,
     vel_bridg,
     wfs_bridg,
-    vel_larg,
-    wfs_larg,
+    vel_larg_zz,
+    wfs_larg_zz,
+    vel_larg_w,
+    wfs_larg_w,
     vel_tw,
     wfs_tw,
     vel_vazio,
@@ -55,11 +57,13 @@ def program_change_UFSC(
     p_trigger_longa,
     off_pause_cont,
     off_pause_bridg,
-    off_pause_larg,
+    off_pause_larg_zz,
+    off_pause_larg_w,
     off_pause_tw,
     on_pause_cont,
     on_pause_bridg,
-    on_pause_larg,
+    on_pause_larg_zz,
+    on_pause_larg_w,
     on_pause_tw,
     flag_path_type,
     off_pause=3000,
@@ -81,12 +85,12 @@ def program_change_UFSC(
         off_pause = off_pause_bridg
         on_pause = on_pause_bridg
     elif next_program == 3:
-        vel = vel_larg
-        wfs = wfs_larg
-        texto_mudanca = ";----Wide area----\n;TYPE:WALL-INNER\n"
+        vel = vel_larg_zz
+        wfs = wfs_larg_zz
+        texto_mudanca = ";----Wide area Zigzag----\n;TYPE:WALL-INNER\n"
         const_perf = 0.5
-        off_pause = off_pause_larg
-        on_pause = on_pause_larg
+        off_pause = off_pause_larg_zz
+        on_pause = on_pause_larg_zz
     elif next_program == 4:
         vel = vel_tw
         wfs = wfs_tw
@@ -94,6 +98,13 @@ def program_change_UFSC(
         const_perf = 0.5
         off_pause = off_pause_tw
         on_pause = on_pause_tw
+    elif next_program == 5:
+        vel = vel_larg_w
+        wfs = wfs_larg_w
+        texto_mudanca = ";----Wide area Weaving----\n;TYPE:WALL-INNER\n"
+        const_perf = 0.5
+        off_pause = off_pause_larg_w
+        on_pause = on_pause_larg_w
     else:
         vel = vel_vazio
         wfs = 0
@@ -106,10 +117,10 @@ def program_change_UFSC(
     output += texto_mudanca
     # output += "M400\n"
     # output += f"M202 P{next_program}\n"
-    output += f"M0\n"
     output += f"G1 F{vel}; speed g1\n"
     output += f";wire feed speed {wfs}\n"
     output += ";-------------------------\n"
+    output += f"M0\n"
     if flag_on_before == 1:
         output, _ = turn_on_UFSC(output, 0, on_pause)
     return output, off_pause, on_pause
@@ -124,11 +135,12 @@ def cleanning_position_UFSC(output, coords, vel_vazio, p_entre_layers):
     # output += f"M400\n"
     # output += f"G4 P{p_entre_layers}\n"
     # output += f"G91\n"
-    output += f"G91\n"
-    output += f"G0 Z20\n"
-    output += f"M0\n"
-    output += f"G0 Z-20\n"
-    output += f"G90\n"
+    # output += f"G91\n"
+    # output += f"G0 Z20\n"
+    # output += f"M0\n"
+    # output += f"G0 Z-20\n"
+    # output += f"G90\n"
+    output += f"G0 X-30 Y-30\n"
     output += ";------------------------\n"
     return output
 
@@ -139,7 +151,7 @@ def initial_position_UFSC(output, coords, total_layer_height, this_layer_height,
     output += ";-------INITIAL POSITION------\n"
     output += f"G90\n"
     # output += f"G1 Z{height} ; Layer + 10mm\n"
-    output += f"G0 X0 Y0 Z{total_layer_height}\n"
+    output += f"G0 X0 Y0 Z{total_layer_height-this_layer_height}\n"
     # output += f"M400\n"
     output += f"G90\n"
     output += ";------------------------\n"
@@ -174,16 +186,19 @@ def layers_to_Gcode_UFSC(
         # output += f"M200 P5.0 ; Comando personalizado - Configura solda\n"
         return output
 
-    diam_cont, sobrep_cont, vel_cont, on_pause_cont, off_pause_cont, wfs_cont = (
+    diam_cont, sobrep_cont, vel_cont, wfs_cont, on_pause_cont, off_pause_cont = (
         get_program_params(layers[0].program_cont, configuracoes.lista_programas)
     )
-    diam_bridg, sobrep_bridg, vel_bridg, on_pause_bridg, off_pause_bridg, wfs_bridg = (
+    diam_bridg, sobrep_bridg, vel_bridg, wfs_bridg, on_pause_bridg, off_pause_bridg = (
         get_program_params(layers[0].program_bridg, configuracoes.lista_programas)
     )
-    diam_larg, sobrep_larg, vel_larg, on_pause_larg, off_pause_larg, wfs_larg = (
-        get_program_params(layers[0].program_larg, configuracoes.lista_programas)
+    diam_larg_zz, sobrep_larg_zz, vel_larg_zz, wfs_larg_zz, on_pause_larg_zz, off_pause_larg_zz = (
+        get_program_params(layers[0].program_larg_zz, configuracoes.lista_programas)
     )
-    diam_tw, sobrep_tw, vel_tw, on_pause_tw, off_pause_tw, wfs_tw = get_program_params(
+    diam_larg_w, sobrep_larg_w, vel_larg_w, wfs_larg_w, on_pause_larg_w, off_pause_larg_w = (
+        get_program_params(layers[0].program_larg_w, configuracoes.lista_programas)
+    )
+    diam_tw, sobrep_tw, vel_tw, wfs_tw, on_pause_tw, off_pause_tw = get_program_params(
         layers[0].program_tw, configuracoes.lista_programas
     )
     p_trigger_longa = 800
@@ -199,21 +214,24 @@ def layers_to_Gcode_UFSC(
     output = code_start(output, flag_on)
     mm_per_pixel = layers[0].mm_per_pxl
     for n_layer, layer in enumerate(layers):
-        diam_cont, sobrep_cont, vel_cont, on_pause_cont, off_pause_cont, wfs_cont = (
+        diam_cont, sobrep_cont, vel_cont, wfs_cont, on_pause_cont, off_pause_cont = (
             get_program_params(layer.program_cont, configuracoes.lista_programas)
         )
         (
             diam_bridg,
             sobrep_bridg,
             vel_bridg,
+            wfs_bridg,
             on_pause_bridg,
             off_pause_bridg,
-            wfs_bridg,
         ) = get_program_params(layer.program_bridg, configuracoes.lista_programas)
-        diam_larg, sobrep_larg, vel_larg, on_pause_larg, off_pause_larg, wfs_larg = (
-            get_program_params(layer.program_larg, configuracoes.lista_programas)
+        diam_larg_zz, sobrep_larg_zz, vel_larg_zz, wfs_larg_zz, on_pause_larg_zz, off_pause_larg_zz,  = (
+            get_program_params(layer.program_larg_zz, configuracoes.lista_programas)
         )
-        diam_tw, sobrep_tw, vel_tw, on_pause_tw, off_pause_tw, wfs_tw = (
+        diam_larg_w, sobrep_larg_w, vel_larg_w, wfs_larg_w, on_pause_larg_w, off_pause_larg_w = (
+            get_program_params(layer.program_larg_w, configuracoes.lista_programas)
+        )
+        diam_tw, sobrep_tw, vel_tw, wfs_tw, on_pause_tw, off_pause_tw = (
             get_program_params(layer.program_tw, configuracoes.lista_programas)
         )
         layer_tot_lenght = 0
@@ -228,15 +246,18 @@ def layers_to_Gcode_UFSC(
         if layer.islands == []:
             folders.load_islands_hdf5(layer)
         for n_island, island in enumerate(layer.islands):
+            folders.load_bulky_hdf5(layer.name, island)
+            if hasattr(island, "zigzags") and island.zigzags != []:
+                vel_larg_zz = island.zigzags.internal_islands[0].med_vel
             counter = 0
             last_flag = 0
             flag_on = 0
             if flag_drawing == True:
                 pts_cont = island.contours.pts_cont
-                pts_bridg, pts_tw, pts_larg = [], [], []
+                pts_bridg, pts_tw, pts_larg_z, pts_larg_w = [], [], [], []
                 chain = island.island_route
             else:
-                pts_bridg, pts_tw, pts_cont, pts_larg = path_tools.region_points(
+                pts_bridg, pts_tw, pts_cont, pts_larg_z, pts_larg_w = path_tools.region_points(
                     layer, island, folders
                 )
                 folders.load_island_paths_hdf5(layer.name, island)
@@ -263,10 +284,12 @@ def layers_to_Gcode_UFSC(
                         flag_path_type = 1
                     elif p in pts_bridg:
                         flag_path_type = 2
-                    elif p in pts_larg:
+                    elif p in pts_larg_z:
                         flag_path_type = 3
                     elif p in pts_tw:
                         flag_path_type = 4
+                    elif p in pts_larg_w:
+                        flag_path_type = 5
                     else:
                         flag_path_type = 0
                     if flag_path_type != last_flag:
@@ -279,8 +302,10 @@ def layers_to_Gcode_UFSC(
                             wfs_cont,
                             vel_bridg,
                             wfs_bridg,
-                            vel_larg,
-                            wfs_larg,
+                            vel_larg_zz,
+                            wfs_larg_zz,
+                            vel_larg_w,
+                            wfs_larg_w,
                             vel_tw,
                             wfs_tw,
                             vel_vazio,
@@ -289,11 +314,13 @@ def layers_to_Gcode_UFSC(
                             p_trigger_longa,
                             off_pause_cont,
                             off_pause_bridg,
-                            off_pause_larg,
+                            off_pause_larg_zz,
+                            off_pause_larg_w,
                             off_pause_tw,
                             on_pause_cont,
                             on_pause_bridg,
-                            on_pause_larg,
+                            on_pause_larg_zz,
+                            on_pause_larg_w,
                             on_pause_tw,
                             flag_path_type,
                         )

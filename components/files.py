@@ -512,9 +512,20 @@ class System_Paths:
                             if region_group.get("large_areas") is not None
                             else np.array([])
                         )
+                        # int_isl.append(
+                        #     Sub_island(i_key, thisimage, large_areas=thislarge_areas)
+                        # )
                         int_isl.append(
-                            Sub_island(i_key, thisimage, large_areas=thislarge_areas)
+                            Sub_island(
+                                i_key,
+                                thisimage,
+                                large_areas=thislarge_areas,
+                            )
                         )
+                        intisl = int_isl[-1]
+                        for attr_name, attr_value in region_group.attrs.items():
+                            if attr_name not in {"name"}:
+                                setattr(intisl, attr_name, attr_value)
                         for j_key, j_item in region_group.items():
                             if isinstance(j_item, h5py.Group):
                                 if j_key.startswith("l_regions"):
@@ -1025,6 +1036,11 @@ class System_Paths:
                     )
                     self.save_seq_hdf5(element_path, route.name + "_jumps", route.jumps)
             self.save_props_hdf5(f"/{layer_name}/{isl.name}", isl.__dict__)
+            for intisl in isl.zigzags.internal_islands:
+                self.save_props_hdf5(
+                    f"/{layer_name}/{isl.name}/zigzags/internal_islands/{intisl.name}",
+                    intisl.__dict__,
+                )   
         return
 
     def save_thinwall_final_routes_hdf5(self, layer_name, islands: List[Island]):
@@ -1077,26 +1093,35 @@ class System_Paths:
         return
 
     def call_slicer(
-        self, file_name: str, path_input, dpi, layer_height, first_layer_height
+        self, file_name: str, path_input, dpi, first_layer_height, second_third_layer_height, fourth_beyond_layer_height
     ):
         """Calls the slicer script to slice the input file."""
         list_layers = []
         os.chdir(self.slicer)
-        subprocess.run(["./run-single-model.sh", path_input, str(dpi),str(layer_height)])
+        subprocess.run(["./run-single-model.sh", path_input, str(dpi),str(fourth_beyond_layer_height)])
         layers_imgs_names = self.list(origins=1)
         n_layers = len(layers_imgs_names)
         os.chdir(self.sliced)
         last_layer_height = 0
         for i, file_path in enumerate(layers_imgs_names):
             total_layer_height = last_layer_height + (
-                first_layer_height if i == 0 else layer_height
+                first_layer_height if i == 0 else second_third_layer_height if i in [1, 2] else fourth_beyond_layer_height
             )
             img = imread(file_path, 0)
             if np.sum(img) > 0:
                 layer = Layer()
-                layer.make_input_img(
-                    f"L_{i:03d}", img, dpi, i % 4, total_layer_height, layer_height, n_layers
-                )
+                if i == 0:
+                    layer.make_input_img(
+                        f"L_{i:03d}", img, dpi, i % 4, total_layer_height, first_layer_height, n_layers
+                    )
+                elif i in [1, 2]:
+                    layer.make_input_img(
+                        f"L_{i:03d}", img, dpi, i % 4, total_layer_height, second_third_layer_height, n_layers
+                    )
+                else:
+                    layer.make_input_img(
+                        f"L_{i:03d}", img, dpi, i % 4, total_layer_height, fourth_beyond_layer_height, n_layers
+                    )
             else:
                 print(f"ERROR: Layer {i} is empty, skipping...")
                 break

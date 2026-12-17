@@ -150,3 +150,129 @@ lista_programas:
   used_region: bottleneck
   voltage: 16.6
   wire_speed: 1.5
+
+
+
+# file: welding_config.yaml
+# lista_programas:
+# - bead_diameter: 5.8
+#   bead_diameter_first_layer: 4.5
+#   bead_superposition: 50.0
+#   filling_strategy: line simples 360spd
+#   name: thinw 6/4.5 diam
+#   off_pause: 600.0
+#   on_pause: 800.0
+#   travel_speed: 360.0
+#   used_region: Thin Walls
+#   voltage: 16.6
+#   wire_speed: 3.6
+# - bead_diameter: 6
+#   bead_diameter_first_layer: 6
+#   bead_superposition: 50.0
+#   filling_strategy: line simples 400spd
+#   name: thinw UFSC
+#   off_pause: 1000
+#   on_pause: 2000
+#   travel_speed: 400.0
+#   used_region: Thin Walls
+#   voltage: 22.5
+#   wire_speed: 6
+# - bead_diameter: 5.8
+#   bead_diameter_first_layer: 4.5
+#   bead_superposition: 20
+#   filling_strategy: offsets
+#   name: offsets 6/4.5 diam 20sobr 360spd
+#   off_pause: 600.0
+#   on_pause: 800.0
+#   travel_speed: 360.0
+#   used_region: contours
+#   voltage: 16.6
+#   wire_speed: 1.8
+# - bead_diameter: 6
+#   bead_diameter_first_layer: 6
+#   bead_superposition: 50
+#   filling_strategy: offsets
+#   name: CNT DEDArcUFSC
+#   off_pause: 1000
+#   on_pause: 2000
+#   travel_speed: 400
+#   used_region: contours
+#   voltage: 22.5
+#   wire_speed: 6
+# - bead_diameter: 5.8
+#   bead_diameter_first_layer: 4.5
+#   bead_superposition: 20.0
+#   filling_strategy: zigzag vai e volta
+#   name: Largas 6/4.5 diam 20sobr 425spd
+#   off_pause: 600.0
+#   on_pause: 800.0
+#   travel_speed: 425
+#   used_region: wide_areas
+#   voltage: 16.6
+#   wire_speed: 3.6
+# - bead_diameter: 6
+#   bead_diameter_first_layer: 6
+#   bead_superposition: 50
+#   filling_strategy: weaving
+#   name: LARG_REC DEDArcUFSC
+#   off_pause: 100
+#   on_pause: 1000
+#   travel_speed: 920
+#   used_region: wide_areas
+#   voltage: 25.5
+#   wire_speed: 9.75
+# - bead_diameter: 5.8
+#   bead_diameter_first_layer: 4.5
+#   bead_superposition: 20.0
+#   filling_strategy: weaving
+#   name: estrang 6/4.5diam 20sobr 420spd
+#   off_pause: 600.0
+#   on_pause: 800.0
+#   travel_speed: 420.0
+#   used_region: bottleneck
+#   voltage: 16.6
+#   wire_speed: 3.0
+# - bead_diameter: 5.8
+#   bead_diameter_first_layer: 4.5
+#   bead_superposition: 20.0
+#   filling_strategy: weaving
+#   name: estrang 6/4.5 diam 20sobr 360spd
+#   off_pause: 600.0
+#   on_pause: 800.0
+#   travel_speed: 360.0
+#   used_region: bottleneck
+#   voltage: 16.6
+#   wire_speed: 1.8
+# - bead_diameter: 6
+#   bead_diameter_first_layer: 6
+#   bead_superposition: 50
+#   filling_strategy: weaving
+#   name: ESTR_REC DEDArcUFSC
+#   off_pause: 100
+#   on_pause: 1000
+#   travel_speed: 920
+#   used_region: bottleneck
+#   voltage: 28
+#   wire_speed: 9.5
+# - bead_diameter: 6
+#   bead_diameter_first_layer: 6
+#   bead_superposition: 50
+#   filling_strategy: weaving
+#   name: ESTR_TRI DEDArcUFSC
+#   off_pause: 100
+#   on_pause: 1000
+#   travel_speed: 1258
+#   used_region: weaving
+#   voltage: 25.5
+#   wire_speed: 9.5
+# - bead_diameter: 6
+#   bead_diameter_first_layer: 6
+#   bead_superposition: 50
+#   filling_strategy: weaving
+#   name: WEAV_CHANN DEDArcUFSC
+#   off_pause: 100
+#   on_pause: 1000
+#   travel_speed: 1258
+#   used_region: weaving_channels
+#   voltage: 25.5
+#   wire_speed: 9.5

@@ -2192,17 +2192,19 @@ def region_points(layer: Layer, island: Island, folders: System_Paths):
     pts_bridg = points_from_region(layer.name, folders, island, bridges=True)
     pts_tw = points_from_region(layer.name, folders, island, tw=True)
     pts_cont = points_from_region(layer.name, folders, island, offsets=True)
-    pts_larg = points_from_region(layer.name, folders, island, zigzags=True)
+    pts_larg_z = points_from_region(layer.name, folders, island, zigzags=True)
+    pts_larg_w = points_from_region(layer.name, folders, island, weavings=True)
     if layer.odd_layer != 0:
         pts_bridg = rotate_path_odd_layer(pts_bridg, layer.base_frame, layer.odd_layer)
         pts_tw = rotate_path_odd_layer(pts_tw, layer.base_frame, layer.odd_layer)
         pts_cont = rotate_path_odd_layer(pts_cont, layer.base_frame, layer.odd_layer)
-        pts_larg = rotate_path_odd_layer(pts_larg, layer.base_frame, layer.odd_layer)
-    return pts_bridg, pts_tw, pts_cont, pts_larg
+        pts_larg_z = rotate_path_odd_layer(pts_larg_z, layer.base_frame, layer.odd_layer)
+        pts_larg_w = rotate_path_odd_layer(pts_larg_w, layer.base_frame, layer.odd_layer)
+    return pts_bridg, pts_tw, pts_cont, pts_larg_z, pts_larg_w
 
 
 def points_from_region(
-    layer_name, folders, island, zigzags=False, offsets=False, tw=False, bridges=False
+    layer_name, folders, island, zigzags=False, offsets=False, tw=False, bridges=False, weavings=False
 ):
     from components import points_tools as pt
 
@@ -2219,11 +2221,19 @@ def points_from_region(
 
         folders.load_bulky_hdf5(layer_name, island)
         if hasattr(island, "zigzags"):
-            region_list = island.zigzags.regions
-            if hasattr(island.zigzags, "macro_areas_weaved"):
-                for maw in island.zigzags.macro_areas_weaved:
-                    region_list.append(ZigZag(0, maw, route=maw))
-                # region_list += island.zigzags.macro_areas_weaved
+            for int_isl in island.zigzags.internal_islands:
+                if hasattr(int_isl, "l_regions"):
+                    for zz in int_isl.l_regions:
+                        region_list.append(zz)
+    if weavings:
+        from components.large_areas import ZigZag
+
+        folders.load_bulky_hdf5(layer_name, island)
+        if hasattr(island, "zigzags"):
+            for int_isl in island.zigzags.internal_islands:
+                if hasattr(int_isl, "w_regions"):
+                    for wv in int_isl.w_regions:
+                        region_list.append(wv)
     if offsets:
         folders.load_offsets_hdf5(layer_name, island)
         if hasattr(island, "offsets"):

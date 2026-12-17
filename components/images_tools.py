@@ -554,7 +554,8 @@ def final_mapping(layer: Layer, folders: System_Paths):
                     regions_imgs.append(
                         sum_imgs(
                             [reg.img for reg in isl.bridges.offset_bridges]
-                        ).astype(np.uint16)
+                        # ).astype(np.uint16)
+                        )
                         * 8
                     )
             if hasattr(isl.bridges, "cross_over_bridges"):
@@ -1116,7 +1117,7 @@ def neighborhood_routes(group1, group2=[], path_radius=10, apendix1="", apendix2
         neighbor_areas_g1xg2 = check_neighbors(group1, group2, [])
         return neighbor_areas_g1, neighbor_areas_g2, neighbor_areas_g1xg2
 
-def neighbors_superposition(main_area, layer, path_radius_cont):
+def neighbors_superposition(main_area, layer: Layer, path_radius_cont):
     """
     Recieves a main area and an island, and returns the area of the island that is in contact with the main area.
     """
@@ -1124,7 +1125,7 @@ def neighbors_superposition(main_area, layer, path_radius_cont):
     hights, maxa, meda = mt.simulate_hight(
             (img_routes>0).astype(np.uint8),
             path_radius_cont,
-            3,
+            layer.this_layer_height,
             axis_ratio=1000,
         )
     predicted_filling = mt.dilation(main_area.img, kernel_size=path_radius_cont)

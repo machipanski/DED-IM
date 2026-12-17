@@ -91,10 +91,11 @@ def ask_parameters_input():
     title = "Slicing parameters"
     fieldNames = [
         "DPI",
-        "Layer Height(mm)",
         "First Layer Height(mm)",
+        "Second and Third Layer Height(mm)",
+        "Fourth and beyond Layer Height(mm)",
     ]
-    fieldDefs = [300, 1.5, 2.0]
+    fieldDefs = [300, 3, 1.5, 2]
     return ask_parameters_constructor(msg, title, fieldNames, fieldDefs)
 
 
@@ -150,8 +151,11 @@ def ask_parameters_bridges(configurations):
 
 def ask_parameters_bulky(configurations):
     """Asks for zigzag mapping parameters, allowing changes to what is already standardized"""
-    d_larg, frst_d_larg, sob_tw_larg, name_prog = select_or_input(
+    d_larg_zz, frst_d_larg_zz, sob_tw_larg, name_prog_zz = select_or_input(
         configurations, wide=True
+    )
+    d_larg_w, frst_d_larg_w, sob_tw_larg, name_prog_w = select_or_input(
+        configurations, weav=True
     )
     msg = "Wide parameters"
     title = "Wide parameters"
@@ -163,7 +167,7 @@ def ask_parameters_bulky(configurations):
     style, large_weaving_limmit = ask_parameters_constructor(
         msg, title, fieldNames, fieldDefs
     )
-    return d_larg, frst_d_larg, sob_tw_larg, name_prog, large_weaving_limmit, style
+    return d_larg_zz, frst_d_larg_zz, d_larg_w, frst_d_larg_w, sob_tw_larg, name_prog_zz, name_prog_w, large_weaving_limmit, style
 
 
 def ask_parameters_bulky_routes(configurations):
@@ -244,12 +248,12 @@ def ask_parameters_Gcode():
         "Cut coordinates y(mm)",
         "Cut coordinates x(mm)",
     ]
-    fieldDefs = [500, 60000, 400000, 70, 50, 50, 200]
+    fieldDefs = [500, 60000, 400000, 0, 0, 0, 00]
     return ask_parameters_constructor(msg, title, fieldNames, fieldDefs)
 
 
 def select_or_input(
-    configuracoes, thinwalls=False, contours=False, bottlenecks=False, wide=False
+    configuracoes, thinwalls=False, contours=False, bottlenecks=False, wide=False, weav=False,
 ):
     if thinwalls:
         called_region = "Thin Walls"
@@ -259,6 +263,8 @@ def select_or_input(
         called_region = "bottleneck"
     elif wide:
         called_region = "wide_areas"
+    elif weav:
+        called_region = "weaving_channels"
     item_list = [
         x["name"]
         for x in configuracoes.lista_programas
